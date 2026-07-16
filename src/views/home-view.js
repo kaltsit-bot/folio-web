@@ -1,17 +1,16 @@
-import { getBooks, loadBooks, addBook, removeBook, updateBook } from '../stores/bookshelf-store.js'
+import { getBooks, loadBooks, addBook, removeBook } from '../stores/bookshelf-store.js'
 import { navigate } from '../router.js'
 import { showDialog, toast } from '../app.js'
 
 export async function renderHome() {
+  await loadBooks()
   const container = document.createElement('div')
   container.className = 'home-view'
-
-  await loadBooks()
-  render(container)
-  return () => {} // cleanup
+  renderBookshelf(container)
+  return container
 }
 
-function render(container) {
+function renderBookshelf(container) {
   const books = getBooks()
 
   container.innerHTML = `
@@ -39,32 +38,31 @@ function render(container) {
     gridContainer.innerHTML = '<div class="book-grid" id="book-grid"></div>'
     const grid = gridContainer.querySelector('#book-grid')
     for (const book of books) {
-      grid.appendChild(createBookCard(book))
+      grid.appendChild(createBookCard(book, container))
     }
   }
 
-  // File input handler
   const fileInput = container.querySelector('#file-input')
-  const addBtn = container.querySelector('#btn-add-book')
-  addBtn.onclick = () => fileInput.click()
+  container.querySelector('#btn-add-book').onclick = () => fileInput.click()
   fileInput.onchange = async () => {
-    for (const file of fileInput.files) {
+    const files = Array.from(fileInput.files)
+    for (const file of files) {
       await addBook(file)
     }
     fileInput.value = ''
-    render(container) // re-render
-    toast(`已添加 ${fileInput.files.length} 本书`)
+    renderBookshelf(container)
+    toast(`已添加 ${files.length} 本书`)
   }
 }
 
-function createBookCard(book) {
+function createBookCard(book, bookshelfContainer) {
   const card = document.createElement('div')
   card.className = 'book-card'
   card.onclick = () => navigate(`reader/${book.id}`)
 
   const progressPercent = book.progress?.percentage || 0
   const coverHtml = book.cover
-    ? `<img src="${book.cover}" alt="${book.title}" />`
+    ? `<img src="${escapeHtml(book.cover)}" alt="${escapeHtml(book.title)}" />`
     : '📖'
 
   card.innerHTML = `
@@ -80,7 +78,6 @@ function createBookCard(book) {
     </div>
   `
 
-  // Right-click context menu for delete
   card.oncontextmenu = (e) => {
     e.preventDefault()
     showDialog({
@@ -90,9 +87,9 @@ function createBookCard(book) {
       confirmText: '删除',
       onConfirm: async () => {
         await removeBook(book.id)
-        render(container) // need parent ref... let's handle differently
+        renderBookshelf(bookshelfContainer)
         toast('已删除')
-      }
+      },
     })
   }
 
@@ -104,12 +101,4 @@ function escapeHtml(str) {
   const div = document.createElement('div')
   div.textContent = str
   return div.innerHTML
-}
-
-// We need to keep a reference to re-render
-let container
-const origRender = render
-render = function(ctx) {
-  container = ctx
-  origRender(ctx)
 }
